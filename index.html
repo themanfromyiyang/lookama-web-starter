@@ -26,11 +26,16 @@
       <button id="preview" hidden>显示画面</button>
       <form method="dialog"><button aria-label="关闭设置">完成</button></form>
     </div>
-    <div class="project-picker">
-      <label for="projectPicker">项目道具</label>
-      <select id="projectPicker"></select><button id="visitProject">前往</button>
+    <fieldset class="project-settings">
+      <legend>舞台道具</legend>
+      <label class="capacity">每幕最多道具数 <input id="propCapacity" type="number" min="1" step="1" value="3" required></label>
+      <div id="projectList" role="group" aria-label="选择放上舞台的项目"></div>
+      <div class="project-picker">
+        <label for="projectPicker">前往项目</label>
+        <select id="projectPicker" disabled></select><button id="visitProject" disabled>前往</button>
+      </div>
       <small id="projectNote"></small>
-    </div>
+    </fieldset>
     <div id="status" role="status"></div>
   </dialog>
   <script type="module" src="src/main.js"></script>

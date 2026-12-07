@@ -5,7 +5,11 @@ import { drawPhysicalProp, hitsProp, placeProp } from './stage-props.js'
 
 const home = { x: .5, z: .64 }
 const dwellSeconds = .7
-const slots = [{ x: .12, z: .39 }, { x: .58, z: .18 }, { x: .88, z: .39 }]
+const classicSlots = [{ x: .12, z: .39 }, { x: .58, z: .18 }, { x: .88, z: .39 }]
+
+export function validCapacity(value) {
+  return Number.isSafeInteger(value) && value > 0
+}
 
 export function pointingCursor(tip,w,h) {
   // 手腕留在取景框里时，指尖也能抵达舞台边缘和地板。
@@ -14,6 +18,7 @@ export function pointingCursor(tip,w,h) {
 
 export class ProjectStage {
   projects = []
+  capacity = 3
   layout = null
   page = 0
   selected = null
@@ -30,8 +35,9 @@ export class ProjectStage {
   duration = 0
   stride = 0
 
-  setProjects(list, time) {
+  setProjects(list, time, capacity = this.capacity) {
     if (!Array.isArray(list)) return
+    if (validCapacity(capacity)) this.capacity = capacity
     const existing = new Map(this.projects.map(p=>[p.name,p.model]))
     this.projects = list.filter(p => typeof p?.id === 'string' && typeof p.name === 'string' && p.name)
       .map(p=>({...p,model:existing.get(p.name) ?? buildProp(p.name)}))
@@ -39,29 +45,42 @@ export class ProjectStage {
     const index = this.projects.findIndex(p => p.id === this.selected)
     if (this.selected && index < 0) this.goHome(time)
     if (index >= 0) {
-      this.page = Math.floor(index / slots.length)
-      const stop = this.stopAt(index % slots.length)
+      this.page = Math.floor(index / this.capacity)
+      const stop = this.stopAt(index % this.capacity)
       if (stop.x !== this.to.x || stop.z !== this.to.z) this.walk(stop, time)
     }
     this.page = Math.min(this.page, Math.max(0, this.pageCount - 1))
   }
 
-  get pageCount() { return Math.ceil(this.projects.length / slots.length) }
+  get pageCount() { return Math.ceil(this.projects.length / this.capacity) }
   get current() { return this.projects.find(p => p.id === this.selected) }
 
+  get visibleCount() {
+    return Math.min(this.capacity, this.projects.length - this.page * this.capacity)
+  }
+
+  slotAt(index) {
+    const count = this.visibleCount
+    if (count === 3) return classicSlots[index]
+    const stagger = Math.min(.09, .32 / count)
+    return {x:(index + .5) / count, z:.30 + (index % 2 ? -stagger : stagger)}
+  }
+
   stopAt(slot) {
-    const { x, z } = slots[slot]
-    return { x: x + (slot===0 ? .19 : -.19), z: z + .09 }
+    const { x, z } = this.slotAt(slot)
+    const offset = Math.min(.19, .55 / this.visibleCount)
+    return { x: x + (x < .5 ? offset : -offset), z: z + .09 }
   }
 
   targets(project, w, h) {
     const view = project(.5,.5,1)
     const key = [w,h,this.page,Math.round(view.x),Math.round(view.y)].join('/')
     if (this.layout?.key===key) return this.layout.targets
-    const visible = this.projects.slice(this.page*3,this.page*3+3)
+    const start = this.page * this.capacity
+    const visible = this.projects.slice(start, start + this.visibleCount)
     const targets = visible.map((item,i) => {
-      const slot = slots[i]
-      const shape=placeProp(item.model,slot,project,w,h)
+      const slot = this.slotAt(i)
+      const shape=placeProp(item.model,slot,project,w,h,visible.length)
       return { id:item.id, item, slot:i, z:slot.z, x:shape.aim.x, y:shape.aim.y, shape }
     })
     if (this.pageCount > 1) {
@@ -117,6 +136,13 @@ export class ProjectStage {
       this.page = (this.page + (target.id==='prev' ? -1 : 1) + this.pageCount) % this.pageCount
       this.goHome(t)
     }
+  }
+
+  visit(id, t) {
+    const index = this.projects.findIndex(p => p.id === id)
+    if (index < 0) return
+    this.page = Math.floor(index / this.capacity)
+    this.choose({id, item:this.projects[index], slot:index % this.capacity}, t)
   }
 
   goHome(t) {
@@ -176,6 +202,19 @@ export function drawProjectProps(ctx, targets, stage, hover) {
 }
 
 export function drawProjectFeedback(ctx, targets, stage, finger, w, h) {
+  for (const target of targets) {
+    if (!target.item?.working) continue
+    ctx.save()
+    ctx.font='bold 12px "Segoe UI","Microsoft YaHei",sans-serif'
+    const room = Math.min(220, w * .75 / stage.visibleCount - 14)
+    const text = room >= 80 ? fitLabel(ctx, '工作中 · ' + target.item.name, room) : '工作中'
+    const width = ctx.measureText(text).width + 14
+    const x = clamp(target.shape.aim.x - width/2, 2, w-width-2)
+    const y = Math.max(2,target.shape.top-24)
+    ctx.fillStyle='#153d34';ctx.fillRect(x,y,width,19)
+    ctx.fillStyle='#9ff5d4';ctx.textAlign='center';ctx.fillText(text,x+width/2,y+14)
+    ctx.restore()
+  }
   const selected=targets.find(p=>p.item && p.id===stage.selected)
   if(selected){
     const {item}=selected

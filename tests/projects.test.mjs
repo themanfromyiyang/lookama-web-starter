@@ -87,6 +87,22 @@ test('holding a page arrow turns one page and exposes all remaining projects',()
   assert.deepEqual(targets(stage).filter(p=>p.item).map(p=>p.id),['7','8'])
 })
 
+test('custom capacity keeps placed projects reachable after filtering and resizing', () => {
+  const stage = new ProjectStage()
+  stage.setProjects(items, 0, 5)
+  assert.equal(stage.pageCount, 2)
+  const props = targets(stage).filter(p => p.item)
+  assert.equal(new Set(props.map(p => p.x)).size, 5)
+  stage.visit('8', 1)
+  assert.equal(stage.page, 1)
+  stage.setProjects(items.slice(1), 2, 2)
+  assert.equal(stage.page, 3)
+  assert.deepEqual(targets(stage).filter(p => p.item).map(p => p.id), ['8'])
+  stage.setProjects([], 3, 2)
+  assert.deepEqual(targets(stage), [])
+  assert.equal(stage.selected, null)
+})
+
 test('click opens only the selected project, with a short grace period during fingertip motion', () => {
   const stage = new ProjectStage()
   stage.setProjects(items,0)

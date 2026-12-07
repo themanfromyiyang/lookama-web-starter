@@ -3,7 +3,7 @@ import { avatarLayout, drawAvatar, loadAvatar } from './avatars.js'
 import { drawEyes, style, twoEyes } from './eyes.js'
 import { Look } from './look.js'
 import { Encounter } from './contact.js'
-import { ProjectStage, drawProjectFeedback, drawProjectProps, pointingCursor } from './projects.js'
+import { ProjectStage, drawProjectFeedback, drawProjectProps, pointingCursor, validCapacity } from './projects.js'
 import { actorPose, drawHands, drawLimbs, glassRipple, paintRoom, roomProjection } from './theatre.js'
 import { between, clamp, matrix, pt } from './math.js'
 
@@ -51,6 +51,19 @@ const encounter = new Encounter()
 const projects = new ProjectStage()
 const projectPicker = document.getElementById('projectPicker')
 const projectNote = document.getElementById('projectNote')
+const projectList = document.getElementById('projectList')
+const capacityInput = document.getElementById('propCapacity')
+const visitButton = document.getElementById('visitProject')
+const preferenceKey = 'lookama.stage.projects.v1'
+let catalog = []
+let chosenIds = null
+let capacity = 3
+try {
+  const saved = JSON.parse(localStorage.getItem(preferenceKey))
+  if (Array.isArray(saved?.ids)) chosenIds = new Set(saved.ids)
+  if (validCapacity(saved?.capacity)) capacity = saved.capacity
+} catch { /* Settings still work when browser storage is unavailable. */ }
+capacityInput.value = capacity
 let propTargets = []
 let catalogKey = null
 let liveCatalog = false
@@ -85,6 +98,69 @@ async function openProjectChat(project, t) {
   } finally { openingChat = false }
 }
 
+function savePreferences() {
+  try {
+    localStorage.setItem(preferenceKey, JSON.stringify({ids:chosenIds && [...chosenIds], capacity}))
+  } catch { showChatFeedback('浏览器未能保存设置，本次选择仍然有效。') }
+}
+
+function updatePlacedProjects() {
+  const visible = chosenIds ? catalog.filter(p => chosenIds.has(p.id)) : catalog
+  projects.setProjects(visible, performance.now()/1000, capacity)
+  const previous = projectPicker.value
+  projectPicker.replaceChildren(...visible.map(p => new Option(p.name, p.id)))
+  if (visible.some(p => p.id === previous)) projectPicker.value = previous
+  projectPicker.disabled = visitButton.disabled = !visible.length
+}
+
+function updateProjectNote() {
+  if (!catalog.length) projectNote.textContent = 'Codex 中暂无本机项目。'
+  else if (!projects.projects.length) projectNote.textContent = '勾选项目即可将道具放上舞台。'
+  else if (!liveCatalog) projectNote.textContent = '静态预览 · 连接本机舞台服务可显示工作状态。'
+  else if (catalog.some(p => p.working == null)) projectNote.textContent = '暂时无法读取 Codex 工作状态。'
+  else projectNote.textContent = '绿色光圈表示 Codex 正在处理该项目的任务。'
+}
+
+function applyCatalog(list) {
+  const changed = list.length !== catalog.length ||
+    list.some((p,i) => p.id !== catalog[i].id || p.name !== catalog[i].name)
+  catalog = list
+  if (changed) {
+    projectList.replaceChildren(...list.map(p => {
+      const row = document.createElement('label')
+      const input = document.createElement('input')
+      input.type = 'checkbox'
+      input.value = p.id
+      input.checked = !chosenIds || chosenIds.has(p.id)
+      const name = document.createElement('span')
+      name.textContent = p.name
+      row.append(input, name, document.createElement('small'))
+      return row
+    }))
+  }
+  list.forEach((p,i) => {
+    projectList.children[i].lastElementChild.textContent = p.working ? '工作中' : ''
+  })
+  updatePlacedProjects()
+}
+
+projectList.addEventListener('change', event => {
+  chosenIds ??= new Set(catalog.map(p => p.id))
+  if (event.target.checked) chosenIds.add(event.target.value)
+  else chosenIds.delete(event.target.value)
+  savePreferences()
+  updatePlacedProjects()
+  updateProjectNote()
+})
+capacityInput.addEventListener('change', () => {
+  if (validCapacity(capacityInput.valueAsNumber)) {
+    capacity = capacityInput.valueAsNumber
+    savePreferences()
+    updatePlacedProjects()
+  }
+  capacityInput.value = capacity
+})
+
 async function refreshProjects() {
   try {
     const response = await fetch('./projects.local.json', {cache:'no-store'})
@@ -92,28 +168,26 @@ async function refreshProjects() {
     const list = await response.json()
     if (!Array.isArray(list)) throw new Error('catalog')
     liveCatalog = response.headers.get('X-Codex-Stage') === 'local'
-    const key = JSON.stringify(list)
+    const items = list.filter(p => typeof p?.id === 'string' && typeof p.name === 'string' && p.name)
+      .map(p => ({...p, working:liveCatalog && typeof p.working === 'boolean' ? p.working : null}))
+    const key = JSON.stringify(items)
     if (key !== catalogKey) {
-      const previous = projectPicker.value
-      projects.setProjects(list,performance.now()/1000)
-      projectPicker.replaceChildren(...projects.projects.map(p => new Option(p.name,p.id)))
-      if (projects.projects.some(p=>p.id===previous)) projectPicker.value=previous
+      applyCatalog(items)
       catalogKey = key
     }
-    projectNote.textContent = projects.projects.length ? '食指停留选中道具，再弯一下食指并伸直，打开最近对话。' : 'Codex 中暂无本机项目。'
+    updateProjectNote()
   } catch {
-    projectNote.textContent = projects.projects.length ? '同步暂时中断，保留上次的项目。' : '项目尚未连接，请使用本机项目舞台服务。'
+    liveCatalog = false
+    if (catalogKey !== null) applyCatalog(catalog.map(p => ({...p, working:null})))
+    catalogKey = null
+    projectNote.textContent = catalog.length ? '同步暂时中断，工作状态未知。' : '项目尚未连接，请使用本机项目舞台服务。'
   } finally {
-    projectPicker.disabled = document.getElementById('visitProject').disabled = !projects.projects.length
-    setTimeout(refreshProjects,15000)
+    setTimeout(refreshProjects,liveCatalog ? 3000 : 15000)
   }
 }
 refreshProjects()
-document.getElementById('visitProject').addEventListener('click', () => {
-  const i=projects.projects.findIndex(p=>p.id===projectPicker.value)
-  if(i<0) return
-  projects.page=Math.floor(i/3)
-  projects.choose({id:projectPicker.value,item:projects.projects[i],slot:i%3},performance.now()/1000)
+visitButton.addEventListener('click', () => {
+  projects.visit(projectPicker.value,performance.now()/1000)
   settings.close()
 })
 const settings = document.getElementById('settings')

@@ -16,7 +16,46 @@ ROOT = Path(__file__).resolve().parents[1]
 CATALOG = "projects.local.json"
 
 
-def project_catalog():
+def writer_is_active(path):
+    """A crashed writer releases its OS lock even if its last turn is still open."""
+    try:
+        with path.open("rb", buffering=0) as lock:
+            if os.name == "nt":
+                # Windows refuses reads from the byte range locked by Codex.
+                try:
+                    lock.read(1)
+                except PermissionError:
+                    return True
+            else:
+                import fcntl
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return True
+    except FileNotFoundError:
+        pass
+    return False
+
+
+def working_threads(home):
+    locks = home / "thread-writer-locks"
+    if not locks.is_dir():
+        return None
+    try:
+        history = (home / "thread_history_1.sqlite").resolve().as_uri()
+        with closing(sqlite3.connect(history + "?mode=ro", uri=True, timeout=1)) as db:
+            turns = db.execute("""
+                SELECT t.thread_id FROM thread_turns t
+                WHERE t.status = 'inProgress' AND t.completed_at IS NULL AND NOT EXISTS (
+                    SELECT 1 FROM thread_turns newer WHERE newer.thread_id = t.thread_id
+                    AND newer.rollout_ordinal > t.rollout_ordinal)
+            """)
+            return {tid for (tid,) in turns if writer_is_active(locks / (tid + ".lock"))}
+    except (OSError, sqlite3.Error):
+        return None
+
+
+def project_catalog(*, live=False):
     home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
     database = home / "state_5.sqlite"
     with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
@@ -25,18 +64,23 @@ def project_catalog():
             return os.path.normcase(os.path.normpath((value or "").removeprefix("\\\\?\\")))
 
         db.create_function("path_key", 1, path_key, deterministic=True)
+        working = working_threads(home) if live else None
+        db.create_function("is_working", 1, lambda tid: working is not None and tid in working)
         rows = list(db.execute("""
-            SELECT p.id, p.name,
-                   (SELECT t.id FROM threads t
-                    WHERE t.archived = 0 AND (t.project_id = p.id OR
+            WITH chats AS (
+                SELECT p.id, p.name, p.position, t.id AS chat,
+                    ROW_NUMBER() OVER (PARTITION BY p.id ORDER BY t.updated_at DESC, t.id DESC) AS recency,
+                    MAX(is_working(t.id)) OVER (PARTITION BY p.id) AS working
+                FROM projects p LEFT JOIN threads t
+                    ON t.archived = 0 AND (t.project_id = p.id OR
                         (t.project_id IS NULL AND EXISTS (
                             SELECT 1 FROM project_roots r WHERE r.project_id = p.id
                             AND path_key(r.path) = path_key(t.cwd))))
-                    ORDER BY t.updated_at DESC, t.id DESC LIMIT 1)
-            FROM projects p ORDER BY p.position, p.id
+            )
+            SELECT id, name, chat, working FROM chats WHERE recency = 1 ORDER BY position, id
         """))
     # Use the display name from the local chat index. The database title can contain the initial prompt.
-    wanted = {chat for _, _, chat in rows if chat}
+    wanted = {chat for _, _, chat, _ in rows if chat}
     names = {}
     index = home / "session_index.jsonl"
     if wanted and index.is_file():
@@ -48,8 +92,9 @@ def project_catalog():
                     continue
                 if entry.get("id") in wanted and entry.get("thread_name"):
                     names[entry["id"]] = entry["thread_name"]
-    return [{"id": key, "name": name, "recent": names.get(chat, ""), "chatId": chat}
-            for key, name, chat in rows]
+    return [{"id": key, "name": name, "recent": names.get(chat, ""), "chatId": chat,
+             "working": bool(active) if working is not None else None}
+            for key, name, chat, active in rows]
 
 
 def open_local_chat(chat_id):
@@ -71,7 +116,7 @@ class StageHandler(SimpleHTTPRequestHandler):
         if self.headers.get("Host", "").split(":")[0] not in {"127.0.0.1", "localhost"}:
             return self.send_error(403)
         try:
-            data = json.dumps(project_catalog(), ensure_ascii=False).encode("utf-8")
+            data = json.dumps(project_catalog(live=True), ensure_ascii=False).encode("utf-8")
         except (OSError, sqlite3.Error):
             return self.send_error(503, "Local Codex projects unavailable")
         self.send_response(200)

@@ -1,6 +1,6 @@
 // 物件的尺寸以舞台为单位。所有顶点与脚下的地板使用同一个透视投影。
-export function placeProp(model, slot, project, w, h) {
-  const size=Math.min(w*.32,h*.37,320)
+export function placeProp(model, slot, project, w, h, count = 3) {
+  const size=Math.min(w*.32,w / count,h*.37,320)
   const screen=([x,y,z])=>project(slot.x+x*size/w,1-y*size/h,slot.z+z*size/(h*.84))
   const points=model.vertices.map(screen)
   const floor=model.vertices.map(([x,y,z])=>screen([x+y*.32,0,z+y*.17]))
@@ -59,12 +59,19 @@ function bakeShape(prop) {
 
 export function drawPhysicalProp(ctx,p,highlight) {
   const prop=p.shape
-  if(highlight || prop.kind==='lamp'){
+  const working = p.item.working === true
+  if(working || highlight || prop.kind==='lamp'){
     const width=Math.max(18,(prop.right-prop.left)*.78)
     ctx.save();ctx.translate(prop.foot.x,prop.foot.y);ctx.scale(width,width*.20)
     const light=ctx.createRadialGradient(0,0,0,0,0,1)
-    light.addColorStop(0,highlight?'#ffce7994':'#ffd68770');light.addColorStop(1,'#edc27700')
+    light.addColorStop(0,working?'#84ffcfcd':highlight?'#ffce7994':'#ffd68770')
+    light.addColorStop(1,working?'#59f5be00':'#edc27700')
     ctx.fillStyle=light;ctx.fillRect(-1,-1,2,2);ctx.restore()
+    if (working) {
+      ctx.save();ctx.strokeStyle='#95edc8';ctx.lineWidth=1.6
+      ctx.beginPath();ctx.ellipse(prop.foot.x,prop.foot.y,width*.8,width*.14,0,0,2*Math.PI)
+      ctx.stroke();ctx.restore()
+    }
   }
   prop.sprite ??= bakeShape(prop)
   const {canvas,x,y,width,height}=prop.sprite
