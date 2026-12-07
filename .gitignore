@@ -1,2 +1,4 @@
 .DS_Store
 node_modules/
+/projects.local.json
+/projects.local.tmp

@@ -1,57 +1,38 @@
 <!doctype html>
 <html lang="zh-CN">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Lookama Web Starter</title>
-    <style>
-      html,
-      body {
-        margin: 0;
-        height: 100%;
-        overflow: hidden;
-        background: #0a0a0c;
-        font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', sans-serif;
-        color: #c9c4d6;
-      }
-      #stage {
-        display: block;
-        width: 100vw;
-        height: 100vh;
-      }
-      #controls {
-        position: fixed;
-        left: 16px;
-        bottom: 16px;
-        display: flex;
-        gap: 8px;
-        align-items: center;
-      }
-      button {
-        font: inherit;
-        color: inherit;
-        background: #1c1b22;
-        border: 1px solid #2e2c38;
-        border-radius: 6px;
-        padding: 6px 12px;
-        cursor: pointer;
-      }
-      button:hover {
-        background: #26242e;
-      }
-      button:disabled {
-        opacity: 0.5;
-        cursor: default;
-      }
-    </style>
-  </head>
-  <body>
-    <canvas id="stage"></canvas>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#171514">
+  <title>第四面墙 · Lookama 小剧场</title>
+  <link rel="stylesheet" href="src/theatre.css">
+</head>
+<body>
+  <main>
+    <canvas id="stage" tabindex="0" role="button" aria-label="互动舞台，点击或按回车敲玻璃，按 S 打开设置" aria-keyshortcuts="S"></canvas>
+  </main>
+  <output id="chatFeedback" role="status"></output>
+  <dialog id="settings" aria-label="舞台设置">
+    <div id="avatars" role="radiogroup" aria-label="舞台角色">
+      <label title="回声泡"><input type="radio" name="avatar" value="echo" aria-label="回声泡" checked><span><img src="assets/head-candidates/echo.svg" alt=""></span></label>
+      <label title="焦糖布丁"><input type="radio" name="avatar" value="pudding" aria-label="焦糖布丁"><span><img src="assets/head-candidates/pudding.svg" alt=""></span></label>
+      <label title="探头芽"><input type="radio" name="avatar" value="sprout" aria-label="探头芽"><span><img src="assets/head-candidates/sprout.svg" alt=""></span></label>
+      <label title="漫游星"><input type="radio" name="avatar" value="orbit" aria-label="漫游星"><span><img src="assets/head-candidates/orbit.svg" alt=""></span></label>
+      <label title="仅眼睛"><input type="radio" name="avatar" value="eyes" aria-label="仅眼睛"><span><svg viewBox="0 0 32 32" aria-hidden="true"><g fill="#f2edff"><circle cx="9" cy="16" r="6"/><circle cx="23" cy="16" r="6"/></g><g fill="#171514"><circle cx="10" cy="16" r="2.5"/><circle cx="24" cy="16" r="2.5"/></g></svg></span></label>
+    </div>
     <div id="controls">
       <button id="camera">开启摄像头</button>
+      <button id="calibrate" hidden disabled>设为正前方</button>
       <button id="preview" hidden>显示画面</button>
-      <span id="status"></span>
+      <form method="dialog"><button aria-label="关闭设置">完成</button></form>
     </div>
-    <script type="module" src="src/main.js"></script>
-  </body>
+    <div class="project-picker">
+      <label for="projectPicker">项目道具</label>
+      <select id="projectPicker"></select><button id="visitProject">前往</button>
+      <small id="projectNote"></small>
+    </div>
+    <div id="status" role="status"></div>
+  </dialog>
+  <script type="module" src="src/main.js"></script>
+</body>
 </html>

@@ -1,7 +1,7 @@
 // 视线的缓动，取自 Lookama 的 engine/pair-look.ts（去掉了表情、眨眼和空闲动作）。
 // 眼珠像人眼一样快速跳到新目标（扫视，大跳时略微冲过头再回来），头部稍慢地跟过去。
 
-import { between, clamp, distance, pt } from './math.js'
+import { between, clamp, distance, mix, pt } from './math.js'
 
 const out = (u) => 1 - (1 - clamp(u)) ** 3
 const inOut = (u) => (u < 0.5 ? 4 * u ** 3 : 1 - (-2 * u + 2) ** 3 / 2)
@@ -14,6 +14,8 @@ export class Look {
   eyeTo = pt()
   eyeAt = -10
   fast = false
+  fixation = null
+  lastUpdate = 0
 
   head(t) {
     return between(this.headFrom, this.headTo, 1 - (1 - clamp((t - this.headAt) / 0.24)) ** 5)
@@ -39,14 +41,24 @@ export class Look {
       this.headTo = head
       this.headAt = t
     }
-    const length = Math.max(1, Math.hypot(head.x, head.y))
-    const to = pt(head.x / length, head.y / length)
+    const next = target.fixation
+    if (next && this.fixation) {
+      const u = 1 - Math.exp(-Math.max(0, t - this.lastUpdate) / 0.045)
+      this.fixation = { ...between(this.fixation, next, u), z: mix(this.fixation.z, next.z, u) }
+    } else {
+      this.fixation = next ?? null
+    }
+    this.lastUpdate = t
+    const eye = target.eyeDirection ?? head
+    const x = clamp(eye.x, -1, 1), y = clamp(eye.y, -1, 1)
+    const length = Math.max(1, Math.hypot(x, y))
+    const to = pt(x / length, y / length)
     if (distance(to, this.eyeTo) > 0) {
       this.eyeFrom = this.eyes(t)
       this.fast = distance(to, this.eyeFrom) > 1 / 3
       this.eyeTo = to
       this.eyeAt = t
     }
-    return { look: this.eyes(t), head: this.head(t) }
+    return { look: this.eyes(t), head: this.head(t), fixation: this.fixation }
   }
 }

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="焦糖布丁">
+  <path id="head" fill="#FFBD4B" d="M58 79C61 59 71 49 95 46L147 39C167 37 179 44 188 63L222 139C236 167 224 187 196 194C162 202 103 209 66 205C39 202 30 189 36 161Z"/>
+  <path id="caramel" fill="#EC8536" d="M58 79C61 59 71 49 95 46L147 39C167 37 179 44 188 63C176 69 161 66 153 71C147 75 149 86 140 87C130 89 131 77 122 78C103 79 82 90 58 79Z"/>
+  <g id="eyes" fill="#FFF5DB">
+    <path style="transform-box:fill-box;transform-origin:center;transform:scale(1.15)" d="M71 112L117 109C120 128 111 143 97 144C82 145 71 131 71 112Z"/>
+    <path style="transform-box:fill-box;transform-origin:center;transform:scale(1.15)" d="M133 106L177 101C181 120 174 136 159 138C144 140 134 125 133 106Z"/>
+  </g>
+  <g id="pupils" fill="#362320">
+    <circle cx="87.1" cy="122.5" r="10.35"/>
+    <circle cx="149.2" cy="116.6" r="10.35"/>
+  </g>
+  <path id="mouth" fill="#442721" d="M115 162C125 163 134 160 144 154C145 165 136 173 126 172C120 171 116 168 115 162Z"/>
+</svg>

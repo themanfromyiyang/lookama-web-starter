@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="回声泡">
+  <path id="head" fill="#AB86FF" d="M42 158C24 145 17 123 20 100C24 66 50 50 88 46L153 40C196 36 227 57 234 92C243 132 224 160 190 171C168 178 137 177 109 181C91 184 76 202 58 210C51 213 46 209 47 201L52 173C53 165 49 162 42 158Z"/>
+  <g id="eyes" fill="#FCF6FF">
+    <ellipse cx="94" cy="105" rx="28.75" ry="31.05"/>
+    <ellipse cx="158" cy="99" rx="29.9" ry="32.2"/>
+  </g>
+  <g id="pupils" fill="#26183C">
+    <circle cx="104.35" cy="100.4" r="12.65"/>
+    <circle cx="168.35" cy="94.4" r="12.65"/>
+  </g>
+  <ellipse id="mouth" fill="#392450" cx="133" cy="141" rx="6" ry="8"/>
+</svg>
