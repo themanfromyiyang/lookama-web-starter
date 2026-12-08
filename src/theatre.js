@@ -1,4 +1,5 @@
 import { clamp, mix, pt } from './math.js'
+import { drawWorkTool } from './work-motion.js'
 
 // z=0 是屏幕玻璃，z=1 是后墙。台口固定，深处的物体随观察者位置产生视差。
 export function roomProjection(w, h, view) {
@@ -130,7 +131,8 @@ export function actorPose(w,h,project,encounter,t,reduced,travel) {
   const progress=encounter.progress
   const dest=encounter.point
   const foot=project(travel?.position.x ?? .5,1,mix(travel?.position.z ?? .64,.09,progress))
-  const size=Math.min(h*.38,w*.42)*mix(1,1.45,progress)
+  const baseSize=Math.min(h*.38,w*.42)
+  const size=mix(travel?.jobId != null ? travel.workerSize(w,h) : baseSize,baseSize*1.45,progress)
   const targetX=clamp(dest.x*w+(dest.x>.5?-1:1)*size*.28,size*.46,w-size*.46)
   const x=mix(foot.x,targetX,progress)
   const groundY=foot.y-h*.015
@@ -138,9 +140,11 @@ export function actorPose(w,h,project,encounter,t,reduced,travel) {
   const lift=Math.max(0,groundY-size*.88-dest.y*h)*progress**2
   const floorY=groundY-lift
   const walking=Math.max(4*progress*(1-progress),(travel?.stride ?? 0)*(1-progress))
-  const bounce=reduced?0:Math.sin(t*14)*size*.025*walking
+  const running = travel?.jobId != null && encounter.phase === 'idle'
+  const swing = reduced || !running ? 0 : Math.sin(t*20)*walking*size*.15
+  const bounce=reduced?0:Math.sin(t*(running ? 20 : 14))*size*(running ? .055 : .025)*walking
   const y=floorY-size*.55-Math.abs(bounce)
-  return {x,y,size,floorY,groundY,step:bounce}
+  return {x,y,size,floorY,groundY,step:bounce,swing}
 }
 
 export function drawLimbs(ctx,pose,color) {
@@ -148,27 +152,37 @@ export function drawLimbs(ctx,pose,color) {
   pool(ctx,x,pose.groundY,s*.44,s*.068,[[0,'#100c0bbb'],[1,'#100c0b00']])
   ctx.lineCap='round'
   for(const side of [-1,1]) {
-    const fx=x+side*s*.13, fy=floorY-2-Math.max(0,side*step)
-    line(ctx,pt(fx,y+s*.18),pt(fx+side*s*.014,fy-s*.035),color,s*.045)
+    const hip=x+side*s*.13, fx=hip+side*pose.swing, fy=floorY-2-Math.max(0,side*step)
+    line(ctx,pt(hip,y+s*.18),pt(fx+side*s*.014,fy-s*.035),color,s*.045)
     line(ctx,pt(fx-s*.018,fy-s*.02),pt(fx+side*s*.060,fy-s*.02),color,s*.051)
   }
   ctx.lineCap='butt'
 }
 
-export function drawHands(ctx,pose,encounter,w,h,color) {
+export function drawHands(ctx,pose,encounter,w,h,color,work) {
   const {x,y,size:s}=pose
   const reach=encounter.progress**2
   const target=pt(encounter.point.x*w,encounter.point.y*h)
-  const activeSide=target.x>x?1:-1
+  const activeSide=(work?.tip.x ?? target.x)>x?1:-1
   ctx.lineCap='round'
   for(const side of [-1,1]) {
     const k=side===activeSide?reach:0
     const root=pt(x+side*s*.28,y+s*.11)
-    const palm=pt(mix(x+side*s*.39,target.x,k),mix(y+s*.23,target.y,k))
+    const palm=pt(mix(x+side*(s*.39-pose.swing*.65),target.x,k),mix(y+s*.23,target.y,k))
+    const usingTool = work && side === activeSide
+    if (usingTool) {
+      const handle = work.tool ? s*.085 : 0
+      palm.x = work.tip.x - side*handle
+      palm.y = work.tip.y - handle*(.85+.17*work.beat)
+    } else if (work) {
+      palm.x = x + side*s*.31
+      palm.y = y + s*(.24+.019*work.beat)
+    }
     ctx.strokeStyle=color; ctx.lineWidth=s*.044
     ctx.beginPath(); ctx.moveTo(root.x,root.y)
     ctx.quadraticCurveTo(mix(root.x,palm.x,.42)+side*s*.045, mix(root.y,palm.y,.55)+s*.10,palm.x,palm.y)
     ctx.stroke()
+    if (usingTool) drawWorkTool(ctx,work,palm,s)
     ctx.save(); ctx.translate(palm.x,palm.y)
     const r=s*(.035+.029*k)
     ctx.fillStyle=color

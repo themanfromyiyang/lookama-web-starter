@@ -5,6 +5,7 @@ import { drawPhysicalProp, hitsProp, placeProp } from './stage-props.js'
 
 const home = { x: .5, z: .64 }
 const dwellSeconds = .7
+const workSeconds = 4.5
 const classicSlots = [{ x: .12, z: .39 }, { x: .58, z: .18 }, { x: .88, z: .39 }]
 
 export function validCapacity(value) {
@@ -34,6 +35,11 @@ export class ProjectStage {
   started = 0
   duration = 0
   stride = 0
+  jobs = []
+  jobId = null
+  workSince = null
+  changingScene = false
+  manualUntil = 0
 
   setProjects(list, time, capacity = this.capacity) {
     if (!Array.isArray(list)) return
@@ -41,10 +47,11 @@ export class ProjectStage {
     const existing = new Map(this.projects.map(p=>[p.name,p.model]))
     this.projects = list.filter(p => typeof p?.id === 'string' && typeof p.name === 'string' && p.name)
       .map(p=>({...p,model:existing.get(p.name) ?? buildProp(p.name)}))
+    this.jobs = this.projects.flatMap((p,index) => p.working === true ? [{id:p.id,index}] : [])
     this.layout = null
     const index = this.projects.findIndex(p => p.id === this.selected)
     if (this.selected && index < 0) this.goHome(time)
-    if (index >= 0) {
+    if (index >= 0 && this.jobId === null) {
       this.page = Math.floor(index / this.capacity)
       const stop = this.stopAt(index % this.capacity)
       if (stop.x !== this.to.x || stop.z !== this.to.z) this.walk(stop, time)
@@ -57,6 +64,10 @@ export class ProjectStage {
 
   get visibleCount() {
     return Math.min(this.capacity, this.projects.length - this.page * this.capacity)
+  }
+
+  workerSize(w,h) {
+    return Math.min(h*.38, w*.42, w*1.27 / Math.max(1,this.visibleCount))
   }
 
   slotAt(index) {
@@ -128,8 +139,15 @@ export class ProjectStage {
   }
 
   choose(target, t) {
+    if (target.item && this.jobId === target.id && !this.changingScene) {
+      this.selected = target.id
+      return
+    }
+    const wasWorking = this.jobId !== null
+    this.stopWork()
+    this.manualUntil = t + workSeconds
     if (target.item) {
-      if (this.selected === target.id) return
+      if (this.selected === target.id && !wasWorking) return
       this.selected = target.id
       this.walk(this.stopAt(target.slot), t)
     } else if (this.pageCount > 1) {
@@ -150,11 +168,68 @@ export class ProjectStage {
     this.walk(home,t)
   }
 
-  walk(to,t) {
+  stopWork() {
+    this.jobId = null
+    this.workSince = null
+    this.changingScene = false
+  }
+
+  updateWork(t, w, h, reduced, hold) {
+    if (!this.jobs.length) {
+      if (this.jobId !== null) {
+        this.stopWork()
+        this.goHome(t)
+      }
+      return
+    }
+    let index = this.jobs.findIndex(job => job.id === this.jobId)
+    if (hold || t < this.manualUntil) {
+      if (this.jobId !== null && index < 0) {
+        this.stopWork()
+        this.goHome(t)
+      }
+      return
+    }
+    if (index < 0) index = 0
+    else if (this.jobs.length > 1 && this.workSince !== null && t-this.workSince >= workSeconds) {
+      index = (index + 1) % this.jobs.length
+    }
+    const job = this.jobs[index]
+    const page = Math.floor(job.index / this.capacity)
+    if (job.id !== this.jobId) {
+      this.workSince = null
+      this.changingScene = false
+      this.jobId = job.id
+      this.selected = null
+    }
+    if (page !== this.page) {
+      if (!this.changingScene) {
+        this.changingScene = true
+        this.workSince = null
+        this.walk({x:page > this.page ? .97 : .03, z:.33}, t, true)
+      }
+      if (!reduced && t < this.started + this.duration) return
+      this.page = page
+    }
+    this.changingScene = false
+    const slot = this.slotAt(job.index % this.capacity)
+    // Keep a reachable distance in screen pixels on wide and narrow stages.
+    const offset = this.workerSize(w,h) * .69 * (1 + .91*slot.z) / w
+    const x = slot.x + (slot.x < .5 ? offset : -offset)
+    const z = slot.z - .045
+    if (this.to.x !== x || this.to.z !== z) {
+      this.workSince = null
+      this.walk({x,z},t,true)
+    }
+    if (reduced || t >= this.started + this.duration) this.workSince ??= t
+  }
+
+  walk(to,t,running=false) {
     this.from = this.position
     this.to = to
     this.started = t
-    this.duration = Math.min(1.8, 2.6*Math.hypot(to.x-this.from.x,to.z-this.from.z))
+    const distance = Math.hypot(to.x-this.from.x,to.z-this.from.z)
+    this.duration = running ? Math.min(1.25, 1.7*distance) : Math.min(1.8, 2.6*distance)
   }
 
   advance(t, reduced) {

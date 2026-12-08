@@ -216,5 +216,5 @@ export function buildProp(title){
     const rgb=[16,8,0].map(shift=>Math.min(255,Math.round(((face.color>>>shift)&255)*light)))
     return { indices:face.vertices.map(vertexIndex), fill:'rgb('+rgb.join(',')+')' }
   })
-  return {kind:spec.kind,vertices,faces,aim:rotate(m.aim)}
+  return {kind:spec.kind,vertices,faces,aim:rotate(m.aim),rotate}
 }

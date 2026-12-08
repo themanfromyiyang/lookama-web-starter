@@ -16,7 +16,8 @@ export function placeProp(model, slot, project, w, h, count = 3) {
   const faces=model.faces.map(f=>({
     ...f, distance:f.indices.reduce((sum,i)=>sum+distances[i],0)/f.indices.length
   })).sort((a,b)=>b.distance-a.distance)
-  return { points,floor,foot,aim,faces,left,right,top,bottom,kind:model.kind }
+  return { points,floor,foot,aim,faces,left,right,top,bottom,kind:model.kind,
+    surface:(x,y,z)=>screen(model.rotate([x,y,z])) }
 }
 
 function polygon(path,points,indices) {

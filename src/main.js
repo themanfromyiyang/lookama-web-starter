@@ -5,6 +5,7 @@ import { Look } from './look.js'
 import { Encounter } from './contact.js'
 import { ProjectStage, drawProjectFeedback, drawProjectProps, pointingCursor, validCapacity } from './projects.js'
 import { actorPose, drawHands, drawLimbs, glassRipple, paintRoom, roomProjection } from './theatre.js'
+import { drawSweat, workGesture } from './work-motion.js'
 import { between, clamp, matrix, pt } from './math.js'
 
 const canvas = document.getElementById('stage')
@@ -361,7 +362,6 @@ function frame(now) {
   const previousSelection = projects.selected
   projects.pointAt(projects.hit(propTargets,finger),t)
   if (projects.page!==oldPage) propTargets=projects.targets(project,w,h)
-  projects.advance(t,reducedMotion.matches)
   if (!settings.open && (camera.indexClick || camera.knock)) {
     const target = camera.indexClick && projects.hit(propTargets, pointingCursor(camera.indexClick,w,h))
     const clicked = camera.indexClick && previousSelection === projects.selected && projects.clickedProject(target, t)
@@ -369,13 +369,29 @@ function frame(now) {
     else if (camera.knock) encounter.knock(camera.knock, t)
   }
   encounter.update(camera.palm,t,dt)
-  const pose = actorPose(w,h,project,encounter,t,reducedMotion.matches,projects)
+  const reduced = reducedMotion.matches
+  const interacting = encounter.phase !== 'idle'
+  const pageBeforeWork = projects.page
+  projects.updateWork(t,w,h,reduced,settings.open || interacting || Boolean(finger && projects.candidate))
+  projects.advance(t,reduced)
+  if (projects.page !== pageBeforeWork) propTargets = projects.targets(project,w,h)
+  const pose = actorPose(w,h,project,encounter,t,reduced,projects)
+  const station = propTargets.find(p => p.item && p.id === projects.jobId)
+  const elapsed = projects.workSince === null ? 0 : t-projects.workSince
+  const work = station && projects.workSince !== null && !interacting
+    ? workGesture(station.shape,reduced ? 0 : elapsed) : null
+  const facing = station && station.x < pose.x ? -1 : 1
+  if (work) {
+    pose.x += facing*pose.size*(.052+.012*work.beat)
+    pose.y += pose.size*(.052+.018*work.beat)
+  }
   const portrait = avatar && avatarLayout(w,h,avatar,pose)
   const stage = portrait?.stage ?? matrix(pose.x,pose.y,pose.size/345)
   const contact = pt(encounter.point.x*w,encounter.point.y*h)
   const watchingHand = encounter.phase==='approach' || encounter.phase==='touch'
   const destination = propTargets.find(p=>p.id===projects.selected)
   const gazeTarget = watchingHand ? lookToward(contact,stage) :
+    station && !interacting ? lookToward(work?.tip ?? station,stage) :
     destination && (projects.stride > 0 || !aim) ? lookToward(destination,stage) :
     aim ?? (mouse.point ? lookToward(mouse.point,stage) : pt())
   const gaze = look.update(gazeTarget,t)
@@ -386,7 +402,8 @@ function frame(now) {
   drawLimbs(ctx,pose,color)
   if (portrait) drawAvatar(ctx,avatar,portrait,gaze)
   else drawEyes(ctx,twoEyes(stage,gaze.look,gaze.head,style.pupilSize,gaze.fixation))
-  drawHands(ctx,pose,encounter,w,h,color)
+  drawHands(ctx,pose,encounter,w,h,color,work)
+  if (work) drawSweat(ctx,pose,-facing,elapsed,reduced)
   drawProjectProps(ctx,propTargets.filter(p=>p.z===undefined || p.z<=actorZ),projects,hover)
   drawProjectFeedback(ctx,propTargets,projects,finger,w,h)
   const age = t-encounter.rippleAt

@@ -4,6 +4,7 @@ import { handGesture } from '../src/contact.js'
 import { ProjectStage, pointingCursor } from '../src/projects.js'
 import { roomProjection } from '../src/theatre.js'
 import { describeProp } from '../src/prop-models.js'
+import { workGesture } from '../src/work-motion.js'
 
 const items=Array.from({length:8},(_,i)=>({id:String(i+1),name:'项目 '+(i+1)}))
 const projection=roomProjection(900,600,{x:0,y:0})
@@ -116,4 +117,78 @@ test('click opens only the selected project, with a short grace period during fi
   stage.pointAt(b,2.1)
   assert.equal(stage.clickedProject(b,2.2),null)
   assert.equal(stage.clickedProject(null,2.2),null)
+})
+
+test('worker arrives, stays for a shift and visits every active project across pages', () => {
+  const stage = new ProjectStage()
+  const list = items.map((p,i) => ({...p, working:[0,1,6].includes(i)}))
+  stage.setProjects(list,0,2)
+  const visits = []
+  let lastArrival = null
+  for (let frame=0;frame<600;frame++) {
+    const t = frame/20
+    if (frame%60===0) stage.setProjects(list,t,2)
+    stage.updateWork(t,900,600,false,false)
+    stage.advance(t,false)
+    if (stage.workSince === null || stage.workSince === lastArrival) continue
+    assert.ok(targets(stage).some(p => p.id === stage.jobId))
+    assert.deepEqual(stage.position,stage.to)
+    if (lastArrival !== null) assert.ok(t-lastArrival >= 4.5)
+    lastArrival = stage.workSince
+    visits.push(stage.jobId)
+  }
+  assert.deepEqual(visits.slice(0,4), ['1','2','7','1'])
+  assert.equal(stage.selected,null)
+})
+
+test('worker drops a cancelled destination in transit and stops when activity becomes unknown', () => {
+  const stage = new ProjectStage()
+  const [a,b] = items.map(p => ({...p,working:true}))
+  stage.setProjects([a,b],0)
+  stage.updateWork(0,900,600,false,false)
+  stage.advance(.1,false)
+  stage.setProjects([b],.1)
+  stage.updateWork(.1,900,600,false,false)
+  assert.equal(stage.jobId,b.id)
+  stage.updateWork(2,900,600,false,false)
+  const arrived = stage.workSince
+  stage.updateWork(50,900,600,false,false)
+  assert.equal(stage.workSince,arrived)
+  stage.setProjects([{...b,working:null}],51)
+  stage.updateWork(51,900,600,false,false)
+  stage.advance(54,false)
+  assert.equal(stage.workSince,null)
+  assert.equal(stage.jobId,null)
+  assert.deepEqual(stage.position,{x:.5,z:.64})
+})
+
+test('a manual visit and a glass encounter get priority, then automatic work resumes', () => {
+  const stage = new ProjectStage()
+  stage.setProjects([{...items[0],working:true},items[1]],0,1)
+  stage.updateWork(0,900,600,true,false)
+  stage.advance(0,true)
+  assert.equal(stage.workSince,0)
+  stage.visit('2',1)
+  stage.updateWork(2,900,600,true,false)
+  assert.equal(stage.page,1)
+  assert.equal(stage.clickedProject(targets(stage)[0],2)?.id,'2')
+  stage.updateWork(7,900,600,true,true)
+  assert.equal(stage.jobId,null)
+  stage.updateWork(8,900,600,true,false)
+  stage.advance(8,true)
+  assert.equal(stage.page,0)
+  assert.equal(stage.workSince,8)
+  assert.equal(stage.stride,0)
+})
+
+test('each prop has a moving contact point on its projected work surface', () => {
+  for (const name of ['画架','绘图桌','工作台','灯柱','望远镜','书架','扶手椅','木椅','旅行箱']) {
+    const stage = new ProjectStage()
+    stage.setProjects([{id:'test',name}],0)
+    const {shape} = targets(stage)[0]
+    const {tip} = workGesture(shape,0)
+    assert.notDeepEqual(tip,workGesture(shape,.26).tip,name)
+    assert.ok(tip.x >= shape.left && tip.x <= shape.right,name)
+    assert.ok(tip.y >= shape.top && tip.y <= shape.bottom,name)
+  }
 })
